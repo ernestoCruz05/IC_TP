@@ -44,6 +44,7 @@ executable(
     'img_lossless_enc.c',
     'img_hist_io.c',
     'bitstream.c',
+    'lossless_codec.c',
   ],
   install: false,
 )
@@ -53,6 +54,7 @@ executable(
   [
     'img_lossless_dec.c',
     'bitstream.c',
+    'lossless_codec.c',
   ],
   install: false,
 )

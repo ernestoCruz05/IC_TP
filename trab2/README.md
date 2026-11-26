@@ -87,3 +87,34 @@ imagens RAW usam-se as mesmas opções de `img_hist`, podendo usar `--orig-raw` 
 ./build-trab2/src/img_cmp --test-raw --rows 512 --cols 512 --bits 8 \
     trab2/dataset/imgs-pgm8/lena.pgm lena.raw
 ```
+
+## `img_lossless_enc` e `img_lossless_dec`
+
+Codec de imagem sem perdas baseado em predição não-linear MED (JPEG-LS/LOCO-I),
+modelação adaptativa por contexto, modo *run-length* e codificação Golomb-Rice
+limitada. Em imagens PPM aplica por omissão a transformada reversível de cor
+YCoCg-R (pode ser desativada com `-no-rct`). A reconstrução é 100% *bit-exact*
+(incluindo os bytes exatos do cabeçalho PGM/PPM original).
+
+```sh
+# PGM / PPM
+./build-trab2/src/img_lossless_enc trab2/dataset/imgs-pgm8/lena.pgm lena.il
+./build-trab2/src/img_lossless_dec lena.il lena_dec.pgm
+cmp trab2/dataset/imgs-pgm8/lena.pgm lena_dec.pgm
+
+# RAW 8 bpp
+./build-trab2/src/img_lossless_enc -rows 512 -cols 512 imagem.raw imagem.il
+./build-trab2/src/img_lossless_dec imagem.il imagem_dec.raw
+
+# RAW 16 bpp (big-endian ou little-endian)
+./build-trab2/src/img_lossless_enc -rows 1124 -cols 1124 -bpp 16 -be \
+    trab2/dataset/imgs-raw16/jkt19980403_00032950_img0-u16be-1x1124x1124.raw img16.il
+./build-trab2/src/img_lossless_dec img16.il img16_dec.raw
+
+# Benchmark comparativo (Exercício 5) — requer build release (-O3) em build-rel
+meson setup build-rel --buildtype=release
+meson compile -C build-rel
+python3 scripts/bench_lossless.py --runs 3 dataset/imgs-pgm8/*.pgm
+python3 scripts/bench_lossless.py --runs 3 --no-rct dataset/imgs-ppm/*.ppm
+python3 scripts/bench_lossless.py --runs 3 dataset/imgs-raw16/*.raw
+```
