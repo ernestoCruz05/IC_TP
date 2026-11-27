@@ -88,7 +88,6 @@ imagens RAW usam-se as mesmas opções de `img_hist`, podendo usar `--orig-raw` 
     trab2/dataset/imgs-pgm8/lena.pgm lena.raw
 ```
 
-<<<<<<< Updated upstream
 ## `img_lossless_enc` e `img_lossless_dec`
 
 Codec de imagem sem perdas baseado em predição não-linear MED (JPEG-LS/LOCO-I),
@@ -119,7 +118,7 @@ python3 scripts/bench_lossless.py --runs 3 dataset/imgs-pgm8/*.pgm
 python3 scripts/bench_lossless.py --runs 3 --no-rct dataset/imgs-ppm/*.ppm
 python3 scripts/bench_lossless.py --runs 3 dataset/imgs-raw16/*.raw
 ```
-=======
+
 ## Parte III — codec lossy (em desenvolvimento)
 
 Vamos experimentar três formas de representar os pixels antes da
@@ -133,4 +132,3 @@ Depois vamos comparar os resultados nas imagens de teste, medindo o tamanho
 comprimido, os bits por pixel, o PSNR e os tempos de codificação e
 descodificação. A escolha final será baseada no compromisso entre tamanho e
 qualidade observado nos testes.
->>>>>>> Stashed changes
