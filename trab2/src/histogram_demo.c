@@ -3,7 +3,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
-#define GRAY_LEVELS 256 // 256 vals de cinzento possiveis
+#define GRAY_LEVELS 256 // //pixel de 8 bits pode ter val de 0 a 255
 
 static double entropy_from_histogram(const size_t histogram[GRAY_LEVELS],
                                      size_t pixel_count) //args sao hist ja contado, nº de pixeis

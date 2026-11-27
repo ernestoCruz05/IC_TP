@@ -58,3 +58,9 @@ executable(
   ],
   install: false,
 )
+
+static_library(
+  'haar_transform',
+  'haar_transform.c',
+  install: false,
+)
