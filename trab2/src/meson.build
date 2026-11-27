@@ -59,8 +59,41 @@ executable(
   install: false,
 )
 
+executable(
+  'img_lossy_enc',
+  [
+    'img_lossy_enc.c',
+    'lossy_codec.c',
+    'haar_transform.c',
+    'img_hist_io.c',
+    'bitstream.c',
+  ],
+  dependencies: m_dep,
+  install: false,
+)
+
+executable(
+  'img_lossy_dec',
+  [
+    'img_lossy_dec.c',
+    'lossy_codec.c',
+    'haar_transform.c',
+    'img_hist_io.c',
+    'bitstream.c',
+  ],
+  dependencies: m_dep,
+  install: false,
+)
+
 static_library(
   'haar_transform',
   'haar_transform.c',
+  install: false,
+)
+
+executable(
+  'haar_stats_demo',
+  ['haar_stats_demo.c', 'haar_transform.c', 'img_hist_io.c', 'bitstream.c'],
+  dependencies: m_dep,
   install: false,
 )

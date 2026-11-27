@@ -19,10 +19,12 @@ static void forward_line(double *line, size_t length, double *temporary)
     for (size_t i = 0; i < high; i++) {
         double first = line[2 * i];
         double second = line[2 * i + 1];
+        // A média fica na banda baixa e a diferença guarda o detalhe
         temporary[i] = (first + second) / 2.0;
         temporary[low + i] = (first - second) / 2.0;
     }
     if (length % 2 != 0) {
+        // Sem par, a última amostra passa intacta para a banda baixa
         temporary[low - 1] = line[length - 1];
     }
     memcpy(line, temporary, length * sizeof(*line));
@@ -61,7 +63,7 @@ static void transform_level(double *values, size_t rows, size_t columns,
         inverse ? inverse_line : forward_line;
 
     if (inverse) {
-        // A inversa desfaz primeiro a transformacao vertical e depois a horizontal.
+        // A inversa desfaz primeiro a transformacao vertical e depois a horizontal
         for (size_t column = 0; column < columns; column++) {
             for (size_t row = 0; row < rows; row++) {
                 temporary[row] = values[row * stride + column];
@@ -75,12 +77,12 @@ static void transform_level(double *values, size_t rows, size_t columns,
             transform(values + row * stride, columns, line_buffer);
         }
     } else {
-        // Primeiro transforma os pares horizontais de cada linha.
+        // Primeiro transforma os pares horizontais de cada linha
         for (size_t row = 0; row < rows; row++) {
             transform(values + row * stride, columns, line_buffer);
         }
 
-        // Depois transforma as colunas, formando as quatro sub-bandas.
+        // Depois transforma as colunas, formando as quatro sub-bandas
         for (size_t column = 0; column < columns; column++) {
             for (size_t row = 0; row < rows; row++) {
                 temporary[row] = values[row * stride + column];
@@ -114,6 +116,7 @@ int haar2d_forward(double *values, size_t rows, size_t columns,
     size_t active_rows = rows;
     size_t active_columns = columns;
     for (unsigned level = 0; level < levels; level++) {
+        // Cada nível seguinte transforma apenas a região LL anterior
         transform_level(values, active_rows, active_columns, columns,
                         temporary, line_buffer, 0);
         active_rows = low_length(active_rows);
@@ -154,7 +157,7 @@ int haar2d_inverse(double *values, size_t rows, size_t columns,
         active_columns = low_length(active_columns);
     }
 
-    // A inversa percorre os níveis do mais profundo para o primeiro.
+    // A inversa percorre os níveis do mais profundo para o primeiro
     for (unsigned level = levels; level > 0; level--) {
         transform_level(values, level_rows[level - 1],
                         level_columns[level - 1], columns, temporary,
