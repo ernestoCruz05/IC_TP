@@ -10,11 +10,13 @@ static int valid_header(const LOSSY_HEADER *header)
 {
     int raw = (header->flags & LOSSY_FLAG_RAW) != 0;
     int ppm = (header->flags & LOSSY_FLAG_PPM) != 0;
+    int use_dct = (header->flags & LOSSY_FLAG_DCT) != 0;
     if ((header->flags & ~(LOSSY_FLAG_RAW | LOSSY_FLAG_PPM |
-                           LOSSY_FLAG_BIG_ENDIAN)) != 0 ||
+                           LOSSY_FLAG_BIG_ENDIAN | LOSSY_FLAG_DCT)) != 0 ||
         (raw && ppm) || (header->storage_bits != 8 &&
                          header->storage_bits != 16) ||
-        header->levels < 1 || header->levels > 3 ||
+        (use_dct ? header->levels != 0
+                 : (header->levels < 1 || header->levels > 3)) ||
         header->quality < 1 || header->quality > 100 ||
         header->rows == 0 || header->columns == 0 ||
         header->max_value == 0 || header->max_value > 65535 ||
@@ -102,10 +104,12 @@ int main(int argc, char **argv)
     }
 
     int ok = 1;
+    // A transformação vem indicada nas flags do cabeçalho comprimido
+    int use_dct = (header.flags & LOSSY_FLAG_DCT) != 0;
     for (size_t channel = 0; ok && channel < image.channel_count; channel++)
         ok = lossy_decode_channel(input, image.pixels[channel], image.rows,
                                   image.columns, header.max_value,
-                                  header.quality, header.levels);
+                                  header.quality, header.levels, use_dct);
     if (ok && (fgetc(input) != EOF || ferror(input))) ok = 0;
     fclose(input);
     if (!ok) {
@@ -128,8 +132,11 @@ int main(int argc, char **argv)
         img_free(&image);
         return 1;
     }
-    printf("Decoded %s: %zu x %zu, q=%u, Haar levels=%u\n",
-           argv[1], image.columns, image.rows, header.quality, header.levels);
+    printf("Decoded %s: %zu x %zu, q=%u, %s",
+           argv[1], image.columns, image.rows, header.quality,
+           use_dct ? "DCT 8x8" : "Haar");
+    if (!use_dct) printf(" levels=%u", header.levels);
+    putchar('\n');
     img_free(&image);
     return 0;
 }

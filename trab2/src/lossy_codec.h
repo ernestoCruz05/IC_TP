@@ -8,6 +8,7 @@
 #define LOSSY_FLAG_RAW 0x01u
 #define LOSSY_FLAG_PPM 0x02u
 #define LOSSY_FLAG_BIG_ENDIAN 0x04u
+#define LOSSY_FLAG_DCT 0x08u
 
 typedef struct {
     uint8_t flags;
@@ -24,8 +25,9 @@ int lossy_write_header(FILE *file, const LOSSY_HEADER *header);
 int lossy_read_header(FILE *file, LOSSY_HEADER *header);
 int lossy_encode_channel(FILE *output, const double *coefficients,
                          size_t count, uint32_t max_value, uint8_t quality);
+// use_dct seleciona a inversa DCT; caso contrário, usa a inversa Haar
 int lossy_decode_channel(FILE *input, uint16_t *pixels, size_t rows,
                          size_t columns, uint32_t max_value,
-                         uint8_t quality, uint8_t levels);
+                         uint8_t quality, uint8_t levels, int use_dct);
 
 #endif

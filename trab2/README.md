@@ -121,12 +121,12 @@ python3 scripts/bench_lossless.py --runs 3 dataset/imgs-raw16/*.raw
 
 ## `img_lossy_enc` e `img_lossy_dec`
 
-A primeira versão do codec lossy usa Haar 2D, quantização uniforme e
-codificação RLE + Rice. Por omissão usa `q=50` e dois níveis Haar. `-q` aceita
-valores de 1 a 100; valores maiores usam um passo menor e tendem a preservar
-melhor a qualidade. `-levels` permite escolher de 1 a 3 níveis. O passo também
-é escalado pelo `Maxval`, para manter um comportamento semelhante em imagens
-de 8 e 16 bits.
+O codec suporta Haar 2D e DCT-II 8×8, seguidas de quantização uniforme e RLE +
+Rice. Por omissão usa Haar, `q=50` e dois níveis. `-q` aceita valores de 1 a
+100; valores maiores usam um passo menor e tendem a preservar melhor a
+qualidade. `-levels` escolhe de 1 a 3 níveis Haar. Para usar DCT, indica-se
+`-transform dct`; nesse caso, `-levels` não se aplica. O passo é escalado pelo
+`Maxval` para imagens de 8 e 16 bits.
 
 Aceita PGM P5 e PPM P6 com `Maxval` até 65535, e RAW de 8 ou 16 bits. Para RAW
 indicam-se as dimensões e a profundidade; para 16 bits também a endianess.
@@ -136,97 +136,34 @@ um cabeçalho P5/P6 válido; comentários e outros bytes originais do cabeçalho
 PNM não são preservados. O formato comprimido é experimental e pode mudar.
 
 ```sh
-# PGM / PPM
-./build-trab2/src/img_lossy_enc -q 50 -levels 2 \
-    trab2/dataset/imgs-pgm8/lena.pgm lena.ily
-./build-trab2/src/img_lossy_dec lena.ily lena_dec.pgm
-./build-trab2/src/img_cmp trab2/dataset/imgs-pgm8/lena.pgm lena_dec.pgm
+# Haar (por omissão)
+./build-trab2/src/img_lossy_enc -q 50 -levels 2 input.pgm image.ily
 
-./build-trab2/src/img_lossy_enc trab2/dataset/imgs-ppm/lena.ppm lena.ily
-./build-trab2/src/img_lossy_dec lena.ily lena_dec.ppm
-./build-trab2/src/img_cmp trab2/dataset/imgs-ppm/lena.ppm lena_dec.ppm
-
-# RAW de 16 bits, big-endian
-./build-trab2/src/img_lossy_enc -q 50 -levels 2 \
-    -rows 1124 -cols 1124 -bpp 16 -be \
-    trab2/dataset/imgs-raw16/jkt19980403_00032950_img0-u16be-1x1124x1124.raw \
-    image.ily
-./build-trab2/src/img_lossy_dec image.ily image_dec.raw
-./build-trab2/src/img_cmp --format raw --rows 1124 --cols 1124 \
-    --bits 16 --endian big \
-    trab2/dataset/imgs-raw16/jkt19980403_00032950_img0-u16be-1x1124x1124.raw \
-    image_dec.raw
+# DCT-II em blocos 8x8
+./build-trab2/src/img_lossy_enc -transform dct -q 30 input.pgm image.ily
+./build-trab2/src/img_lossy_dec image.ily decoded.pgm
+./build-trab2/src/img_cmp input.pgm decoded.pgm
 ```
 
-O decoder preserva os valores quantizados, mas a imagem reconstruída pode
-diferir do original. O codec atual implementa apenas a sequência Haar ->
-quantização -> RLE + Rice (as variantes DCT e Haar + DCT ainda serão comparadas).
+O decoder preserva os coeficientes quantizados, mas a imagem reconstruída pode
+diferir do original. A DCT completa blocos de borda repetindo os pixels
+extremos; o decoder corta o preenchimento e mantém as dimensões originais.
+Comentários do cabeçalho PGM/PPM não são preservados.
 
-### Ensaios da variante Haar
+### Comparação Haar e DCT
 
-Nos ensaios iniciais, `q` foi convertido no passo
-`Δ = (Maxval/255) × 0,5 × 8^((100-q)/99)`. Para `Maxval=255`, os passos usados
-foram 4,00, 2,42, 1,43, 0,85 e 0,50 para `q=1, 25, 50, 75, 100`. Foram
-analisados os 7 PGM e os 35 PPM do dataset, incluindo os 23 Kodak. As tabelas
-seguintes mostram o payload experimental RLE + Rice em bits por pixel e o PSNR
-agregado. Estes valores não incluem o cabeçalho global nem os comprimentos de
-canal do formato `IL03`.
+Foram testados os 7 PGM e 35 PPM do dataset. Ensaios de quantização e níveis
+Haar apoiaram a escolha de dois níveis por omissão; a comparação de Rice simples
+com RLE + Rice favoreceu a combinação RLE + Rice no agregado.
 
-| `q` | PGM payload (bpp) | PGM PSNR (dB) | PPM payload (bpp) | PPM PSNR (dB) |
-|---:|---:|---:|---:|---:|
-| 1   | 2,605 | 39,69 | 9,594  | 39,29 |
-| 25  | 3,377 | 43,42 | 12,108 | 43,27 |
-| 50  | 4,332 | 47,48 | 15,216 | 47,53 |
-| 75  | 5,282 | 51,43 | 17,835 | 51,58 |
-| 100 | 6,528 | 53,48 | 20,637 | 53,82 |
+A tabela compara os ficheiros completos, incluindo cabeçalhos, em build release
+com LTO. Os valores de `q` foram escolhidos para obter PSNR agregado próximo.
 
-Com `q=50`, também foram comparados 1, 2 e 3 níveis Haar, usando quantização
-uniforme e RLE + Rice:
+| Transformação | `q` | Tamanho | Tamanho/original | Taxa | PSNR agregado | Codificação | Descodificação |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Haar, 2 níveis | 75 | 32,23 MB | 73,32% | 14,18 bpp | 51,56 dB | 3,57 s | 1,94 s |
+| DCT-II, blocos 8×8 | 30 | 30,47 MB | 69,32% | 13,41 bpp | 51,63 dB | 3,78 s | 1,74 s |
 
-| Níveis | PGM payload (bpp) | PGM PSNR (dB) | PPM payload (bpp) | PPM PSNR (dB) |
-|---:|---:|---:|---:|---:|
-| 1 | 5,674 | 49,70 | 19,796 | 49,80 |
-| 2 | 4,332 | 47,48 | 15,216 | 47,53 |
-| 3 | 3,645 | 46,03 | 12,750 | 46,05 |
-
-Mais níveis reduziram o payload, mas também o PSNR. Dois níveis foram mantidos
-como valor por omissão, como compromisso entre tamanho e qualidade.
-
-Para decidir se o RLE ajudava, comparámos Rice simples com RLE + Rice nos
-mesmos coeficientes quantizados (`q=50`, dois níveis), nos mesmos 42 ficheiros.
-As somas dos payloads foram:
-
-| Formato | Rice simples | RLE + Rice | Redução com RLE + Rice |
-|---|---:|---:|---:|
-| 7 PGM | 3 124 172 B | 2 863 856 B | 8,33% |
-| 35 PPM | 26 306 111 B | 24 514 954 B | 6,81% |
-
-RLE + Rice foi menor nos 7 PGM e em 26 dos 35 PPM; em alguns canais PPM, Rice
-simples foi ligeiramente menor. RLE + Rice acabou por ser o escolhido para a
-versão atual.
-
-Por fim, medimos ficheiros completos produzidos pelo encoder `IL03`, já com o
-cabeçalho e os metadados. São exemplos representativos, com `q=50` e dois
-níveis Haar:
-
-| Imagem | Original | Comprimido | PSNR | Erro absoluto máximo |
-|---|---:|---:|---:|---:|
-| Lena PGM 8-bit | 262 159 B | 168 272 B | 47,09 dB | 4 |
-| Lena PPM 8-bit | 786 447 B | 522 003 B | 47,12 dB | 4 |
-| JKT RAW 16-bit | 2 526 752 B | 99 771 B | 52,04 dB | 908 |
-
-Também foram testados PGM e PPM de 16 bits, RAW8 e RAW16 em big e
-little-endian. Os ficheiros de 16 bits PGM/PPM mantiveram as dimensões e o
-`Maxval`; os RAW reconstruídos foram comparados usando a endianess correspondente.
-Uma imagem PGM constante de 4×4 foi reconstruída sem erro. Estes resultados
-validam os caminhos testados, mas não substituem uma avaliação no dataset
-completo com o codec final.
-
-| Caso sintético | Erro absoluto máximo | PSNR |
-|---|---:|---:|
-| PGM 16-bit, 7×5 | 442 | 49,66 dB |
-| PPM 16-bit, 7×5 | 669 | 48,56 dB |
-| RAW8, 8×8 | 2 | 48,48 dB |
-| RAW16 big/little-endian, 8×8 | 307 | 51,57 dB |
-| PGM constante, 4×4 | 0 | infinito |
-| PGM, 2×2, `q=100`, um nível | 1 | 54,15 dB |
+Neste ensaio, DCT produziu um ficheiro 5,45% menor com PSNR semelhante. Os
+tempos são médias de três execuções nos 42 ficheiros; podem variar noutras
+máquinas e imagens.

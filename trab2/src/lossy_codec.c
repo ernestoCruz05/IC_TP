@@ -1,6 +1,7 @@
 #include "lossy_codec.h"
 
 #include "bitstream.h"
+#include "dct_transform.h"
 #include "haar_transform.h"
 
 #include <limits.h>
@@ -87,7 +88,7 @@ int lossy_read_header(FILE *file, LOSSY_HEADER *header)
 
 static uint32_t zigzag(int32_t value)
 {
-    // Mapeia inteiros com sinal para valores sem sinal usados pelo Rice.
+    // Mapeia inteiros com sinal para valores sem sinal usados pelo Rice
     return value >= 0 ? (uint32_t)value * 2u
                       : (uint32_t)(-(value + 1)) * 2u + 1u;
 }
@@ -137,7 +138,7 @@ static void choose_parameters(const int32_t *values, size_t count,
 
 static int write_rice(BIT_WRITER *writer, uint32_t value, unsigned k)
 {
-    // Rice guarda o quociente em unário e os k bits do resto.
+    // Rice guarda o quociente em unário e os k bits do resto
     uint32_t quotient = value >> k;
     uint32_t remainder = k == 0 ? 0 : value & ((UINT32_C(1) << k) - 1u);
     return bw_write_unary(writer, quotient) &&
@@ -175,7 +176,7 @@ int lossy_encode_channel(FILE *output, const double *coefficients,
     int32_t *quantized = malloc(count * sizeof(*quantized));
     if (quantized == NULL) return 0;
     double step = lossy_quantization_step(max_value, quality);
-    // O arredondamento dos coeficientes é a etapa com perdas.
+    // O arredondamento dos coeficientes é a etapa com perdas
     for (size_t i = 0; i < count; i++) {
         double value = round(coefficients[i] / step);
         if (value < INT32_MIN || value > INT32_MAX) {
@@ -195,7 +196,7 @@ int lossy_encode_channel(FILE *output, const double *coefficients,
              bw_write_bits(&writer, value_k, 5);
     uint32_t run = 0;
     int found_value = 0;
-    // Cada valor não nulo é precedido pela contagem de zeros acumulada.
+    // Cada valor dif de 0 (nao nulo) é precedido pela contagem de zeros acumulada
     for (size_t i = 0; ok && i < count; i++) {
         if (quantized[i] == 0) {
             run++;
@@ -206,7 +207,7 @@ int lossy_encode_channel(FILE *output, const double *coefficients,
             found_value = 1;
         }
     }
-    // Guarda também zeros finais; se tudo for zero, guarda a sequência toda.
+    // Guarda também zeros finais e se tudo for zero guarda a sequência toda
     if (ok && (run != 0 || !found_value))
         ok = write_rice(&writer, run, run_k);
     free(quantized);
@@ -227,10 +228,15 @@ int lossy_encode_channel(FILE *output, const double *coefficients,
 
 int lossy_decode_channel(FILE *input, uint16_t *pixels, size_t rows,
                          size_t columns, uint32_t max_value,
-                         uint8_t quality, uint8_t levels)
+                         uint8_t quality, uint8_t levels, int use_dct)
 {
     if (rows == 0 || columns == 0 || rows > SIZE_MAX / columns) return 0;
-    size_t count = rows * columns;
+    size_t padded_rows = rows, padded_columns = columns;
+    // Lê a quantidade de coeficientes (incluindo o preenchimento da DCT)
+    if (use_dct && !dct_padded_dimensions(rows, columns,
+                                          &padded_rows, &padded_columns))
+        return 0;
+    size_t count = padded_rows * padded_columns;
     if (count > UINT32_MAX || count > SIZE_MAX / sizeof(double)) return 0;
     uint64_t payload_size;
     if (!read_u64_be(input, &payload_size) || payload_size > SIZE_MAX) return 0;
@@ -256,7 +262,7 @@ int lossy_decode_channel(FILE *input, uint16_t *pixels, size_t rows,
     size_t position = 0;
     while (ok && position < count) {
         uint32_t run;
-        // Expande a sequência de zeros antes de ler o próximo valor.
+        // Expande a sequência de zeros antes de ler o prox valor
         ok = read_rice(&reader, run_k, &run);
         if (!ok || run > count - position) { ok = 0; break; }
         position += run;
@@ -272,13 +278,18 @@ int lossy_decode_channel(FILE *input, uint16_t *pixels, size_t rows,
     }
     fclose(payload);
     if (ok && position != count) ok = 0;
-    if (ok) ok = haar2d_inverse(coefficients, rows, columns, levels);
+    // Reconstrói a imagem e ignora as amostras acrescentadas nas margens
+    if (ok) ok = use_dct
+        ? dct_blocks_inverse(coefficients, padded_rows, padded_columns)
+        : haar2d_inverse(coefficients, rows, columns, levels);
     if (ok) {
-        for (size_t i = 0; i < count; i++) {
-            double value = round(coefficients[i]);
-            if (value < 0.0) value = 0.0;
-            if (value > max_value) value = max_value;
-            pixels[i] = (uint16_t)value;
+        for (size_t row = 0; row < rows; row++) {
+            for (size_t col = 0; col < columns; col++) {
+                double value = round(coefficients[row * padded_columns + col]);
+                if (value < 0.0) value = 0.0;
+                if (value > max_value) value = max_value;
+                pixels[row * columns + col] = (uint16_t)value;
+            }
         }
     }
     free(coefficients);
