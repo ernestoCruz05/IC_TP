@@ -92,17 +92,3 @@ static_library(
   'haar_transform.c',
   install: false,
 )
-
-executable(
-  'haar_stats_demo',
-  ['haar_stats_demo.c', 'haar_transform.c', 'img_hist_io.c', 'bitstream.c'],
-  dependencies: m_dep,
-  install: false,
-)
-
-executable(
-  'dct_demo',
-  ['dct_demo.c', 'dct_transform.c'],
-  dependencies: m_dep,
-  install: false,
-)

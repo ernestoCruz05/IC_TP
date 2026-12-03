@@ -3,7 +3,7 @@
 Enunciado: [trab2.pdf](trab2.pdf).
 
 Esta pasta fica dedicada ao segundo trabalho, sobre análise, quantização e
-compressão de imagens RAW, PGM e PPM. 
+compressão de imagens RAW, PGM e PPM.
 
 O código, os datasets, os scripts de teste e os relatórios do Trabalho 2 ficam
 organizados nesta pasta.
@@ -121,49 +121,73 @@ python3 scripts/bench_lossless.py --runs 3 dataset/imgs-raw16/*.raw
 
 ## `img_lossy_enc` e `img_lossy_dec`
 
-O codec suporta Haar 2D e DCT-II 8×8, seguidas de quantização uniforme e RLE +
-Rice. Por omissão usa Haar, `q=50` e dois níveis. `-q` aceita valores de 1 a
-100; valores maiores usam um passo menor e tendem a preservar melhor a
-qualidade. `-levels` escolhe de 1 a 3 níveis Haar. Para usar DCT, indica-se
-`-transform dct`; nesse caso, `-levels` não se aplica. O passo é escalado pelo
-`Maxval` para imagens de 8 e 16 bits.
+O modo por omissão é **Haar→DCT-II 8×8→quantização→RLE + Rice**, com `q=50` e
+dois níveis Haar. `-q` aceita valores de 1 a 100. Valores maiores reduzem o
+passo de quantização e tendem a preservar melhor a qualidade, criando
+ficheiros maiores. `-levels` escolhe de 1 a 3 níveis Haar. Os modos
+experimentais Haar e DCT isolada continuam disponíveis com `-transform haar`
+e `-transform dct`; `-transform hybrid` é o modo por
+omissão. O passo é escalado pelo `Maxval` para imagens de 8 e 16 bits.
+
+No encoder, cada canal é transformado separadamente. Haar representa médias e
+detalhes em várias escalas; depois, a DCT-II é aplicada a blocos 8×8 da matriz
+resultante. A quantização é a etapa com perdas. O passo usado é
+`Delta(q) = (Maxval / 255) * 0.5 * 8^((100-q)/99)`; cada coeficiente é
+dividido por esse passo e arredondado a um inteiro. Os inteiros são guardados
+com RLE + Rice: sequências de zeros são representadas pela sua quantidade, e
+os valores não nulos e as contagens são codificados com parâmetros Rice
+escolhidos pelo encoder.
+
+O decoder recupera exatamente os inteiros quantizados, multiplica-os pelo
+passo e aplica as inversas DCT e Haar. A DCT completa blocos
+nas margens repetindo os valores da última linha e coluna da sua matriz de
+entrada; o decoder remove esse preenchimento antes da inversa Haar e mantém as
+dimensões originais. No fim, os valores são arredondados e limitados ao
+intervalo da imagem. A imagem reconstruída pode diferir da original.
 
 Aceita PGM P5 e PPM P6 com `Maxval` até 65535, e RAW de 8 ou 16 bits. Para RAW
 indicam-se as dimensões e a profundidade; para 16 bits também a endianess.
-O decoder guarda as dimensões, o formato, a profundidade, o `Maxval`, `q`, os
-níveis Haar e a endianess RAW no ficheiro comprimido. Na saída PGM/PPM escreve
-um cabeçalho P5/P6 válido; comentários e outros bytes originais do cabeçalho
-PNM não são preservados. O formato comprimido é experimental e pode mudar.
+O cabeçalho comprimido guarda as dimensões, o formato, a profundidade, o
+`Maxval`, a transformação, `q`, os níveis Haar e a endianess RAW. Na saída
+PGM/PPM escreve um cabeçalho P5/P6 válido; comentários e outros bytes
+originais do cabeçalho PNM não são preservados.
 
 ```sh
-# Haar (por omissão)
-./build-trab2/src/img_lossy_enc -q 50 -levels 2 input.pgm image.ily
-
-# DCT-II em blocos 8x8
-./build-trab2/src/img_lossy_enc -transform dct -q 30 input.pgm image.ily
+# Modo final por omissão: Haar seguido de DCT-II
+./build-trab2/src/img_lossy_enc -q 77 -levels 2 input.pgm image.ily
 ./build-trab2/src/img_lossy_dec image.ily decoded.pgm
 ./build-trab2/src/img_cmp input.pgm decoded.pgm
+
+# Modos alternativos usados nas experiências
+./build-trab2/src/img_lossy_enc -transform haar -q 75 -levels 2 input.pgm haar.ily
+./build-trab2/src/img_lossy_enc -transform dct -q 30 input.pgm image.ily
 ```
 
-O decoder preserva os coeficientes quantizados, mas a imagem reconstruída pode
-diferir do original. A DCT completa blocos de borda repetindo os pixels
-extremos; o decoder corta o preenchimento e mantém as dimensões originais.
-Comentários do cabeçalho PGM/PPM não são preservados.
+### Ensaios e escolha do modo por omissão
 
-### Comparação Haar e DCT
+Foram usados 42 ficheiros: 7 PGM, 12 PPM e 23 imagens Kodak PPM. A varredura de
+`q` confirmou o compromisso esperado: aumentar `q` melhora o PSNR e aumenta o
+tamanho. Também foram comparados 1, 2 e 3 níveis Haar; dois níveis deram o
+melhor compromisso observado no conjunto. A comparação entre Rice simples e
+RLE + Rice favoreceu RLE + Rice no tamanho total. A versão final usa um passo
+uniforme para os coeficientes, controlado por `q`; também foram experimentados
+passos diferentes para LL e para as bandas de detalhe.
 
-Foram testados os 7 PGM e 35 PPM do dataset. Ensaios de quantização e níveis
-Haar apoiaram a escolha de dois níveis por omissão; a comparação de Rice simples
-com RLE + Rice favoreceu a combinação RLE + Rice no agregado.
-
-A tabela compara os ficheiros completos, incluindo cabeçalhos, em build release
-com LTO. Os valores de `q` foram escolhidos para obter PSNR agregado próximo.
+Para escolher a transformação, os valores de `q` foram ajustados para obter
+PSNR agregado próximo. A tabela mostra os ficheiros completos, incluindo cabeçalhos,
+e os resultados de uma compilação release, otimizada para velocidade.
+A taxa é o tamanho comprimido em bits dividido pelo número de pixels; o PSNR agregado usa o erro total dos
+pixels e canais dos 42 ficheiros. Os tempos são médias de três execuções.
 
 | Transformação | `q` | Tamanho | Tamanho/original | Taxa | PSNR agregado | Codificação | Descodificação |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Haar, 2 níveis | 75 | 32,23 MB | 73,32% | 14,18 bpp | 51,56 dB | 3,57 s | 1,94 s |
-| DCT-II, blocos 8×8 | 30 | 30,47 MB | 69,32% | 13,41 bpp | 51,63 dB | 3,78 s | 1,74 s |
+| Haar, 2 níveis | 75 | 32,23 MB | 73,32% | 14,18 bpp | 51,56 dB | 3,10 s | 1,69 s |
+| DCT-II, blocos 8×8 | 30 | 30,47 MB | 69,32% | 13,41 bpp | 51,63 dB | 3,37 s | 1,53 s |
+| Haar→DCT-II, 2 níveis | 77 | 29,07 MB | 66,13% | 12,79 bpp | 51,56 dB | 3,87 s | 1,92 s |
 
-Neste ensaio, DCT produziu um ficheiro 5,45% menor com PSNR semelhante. Os
-tempos são médias de três execuções nos 42 ficheiros; podem variar noutras
-máquinas e imagens.
+Com PSNR semelhante, Haar→DCT produziu ficheiros 9,80% menores que Haar e
+4,59% menores que DCT. Por isso, foi escolhido como modo por omissão para
+favorecer a taxa-distorção. Foi mais lento a codificar e descodificar; os
+tempos podem variar noutras máquinas e imagens. Estes resultados justificam a
+escolha para o dataset usado, mas não garantem no entanto o mesmo resultado para qualquer
+imagem.

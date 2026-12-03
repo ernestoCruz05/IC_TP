@@ -7,6 +7,7 @@
 #include <limits.h>
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define RICE_K_MAX 31u
 #define COPY_BUFFER_SIZE 65536u
@@ -228,7 +229,8 @@ int lossy_encode_channel(FILE *output, const double *coefficients,
 
 int lossy_decode_channel(FILE *input, uint16_t *pixels, size_t rows,
                          size_t columns, uint32_t max_value,
-                         uint8_t quality, uint8_t levels, int use_dct)
+                         uint8_t quality, uint8_t levels, int use_dct,
+                         int use_haar)
 {
     if (rows == 0 || columns == 0 || rows > SIZE_MAX / columns) return 0;
     size_t padded_rows = rows, padded_columns = columns;
@@ -278,14 +280,21 @@ int lossy_decode_channel(FILE *input, uint16_t *pixels, size_t rows,
     }
     fclose(payload);
     if (ok && position != count) ok = 0;
-    // Reconstrói a imagem e ignora as amostras acrescentadas nas margens
-    if (ok) ok = use_dct
-        ? dct_blocks_inverse(coefficients, padded_rows, padded_columns)
-        : haar2d_inverse(coefficients, rows, columns, levels);
+    if (ok && use_dct)
+        ok = dct_blocks_inverse(coefficients, padded_rows, padded_columns);
+    if (ok && use_dct && (padded_rows != rows || padded_columns != columns)) {
+        // Remove o preenchimento DCT antes da inversa Haar
+        for (size_t row = 0; row < rows; row++)
+            memmove(coefficients + row * columns,
+                    coefficients + row * padded_columns,
+                    columns * sizeof(*coefficients));
+    }
+    if (ok && use_haar)
+        ok = haar2d_inverse(coefficients, rows, columns, levels);
     if (ok) {
         for (size_t row = 0; row < rows; row++) {
             for (size_t col = 0; col < columns; col++) {
-                double value = round(coefficients[row * padded_columns + col]);
+                double value = round(coefficients[row * columns + col]);
                 if (value < 0.0) value = 0.0;
                 if (value > max_value) value = max_value;
                 pixels[row * columns + col] = (uint16_t)value;

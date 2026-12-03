@@ -3,7 +3,7 @@
 
 #include <stddef.h>
 
-// DCT-II 2D genérica, para dimensões potência de dois 
+// DCT-II 2D
 int dct2d_forward(double *values, size_t rows, size_t columns);
 int dct2d_inverse(double *values, size_t rows, size_t columns);
 

@@ -11,8 +11,11 @@ static int valid_header(const LOSSY_HEADER *header)
     int raw = (header->flags & LOSSY_FLAG_RAW) != 0;
     int ppm = (header->flags & LOSSY_FLAG_PPM) != 0;
     int use_dct = (header->flags & LOSSY_FLAG_DCT) != 0;
+    int use_hybrid = (header->flags & LOSSY_FLAG_HYBRID) != 0;
     if ((header->flags & ~(LOSSY_FLAG_RAW | LOSSY_FLAG_PPM |
-                           LOSSY_FLAG_BIG_ENDIAN | LOSSY_FLAG_DCT)) != 0 ||
+                           LOSSY_FLAG_BIG_ENDIAN | LOSSY_FLAG_DCT |
+                           LOSSY_FLAG_HYBRID)) != 0 ||
+        (use_dct && use_hybrid) ||
         (raw && ppm) || (header->storage_bits != 8 &&
                          header->storage_bits != 16) ||
         (use_dct ? header->levels != 0
@@ -36,6 +39,7 @@ static int write_image(FILE *output, const IMAGE *image,
     int raw = (header->flags & LOSSY_FLAG_RAW) != 0;
     int big_endian = (header->flags & LOSSY_FLAG_BIG_ENDIAN) != 0;
     int two_bytes = header->storage_bits == 16;
+    // Escreve o cabeçalho PGM ou PPM quando a saída não é RAW
     if (!raw && fprintf(output, "%s\n%zu %zu\n%u\n",
                         image->is_ppm ? "P6" : "P5", image->columns,
                         image->rows, header->max_value) <= 0) return 0;
@@ -93,6 +97,7 @@ int main(int argc, char **argv)
         fclose(input);
         return 1;
     }
+    // Reserva uma matriz de pixels para cada canal
     for (size_t channel = 0; channel < image.channel_count; channel++) {
         image.pixels[channel] = malloc(count * sizeof(uint16_t));
         if (image.pixels[channel] == NULL) {
@@ -104,12 +109,15 @@ int main(int argc, char **argv)
     }
 
     int ok = 1;
-    // A transformação vem indicada nas flags do cabeçalho comprimido
-    int use_dct = (header.flags & LOSSY_FLAG_DCT) != 0;
+    // Escolhe as transformadas inversas indicadas no cabeçalho
+    int use_hybrid = (header.flags & LOSSY_FLAG_HYBRID) != 0;
+    int use_dct = (header.flags & (LOSSY_FLAG_DCT | LOSSY_FLAG_HYBRID)) != 0;
+    int use_haar = !use_dct || use_hybrid;
     for (size_t channel = 0; ok && channel < image.channel_count; channel++)
         ok = lossy_decode_channel(input, image.pixels[channel], image.rows,
                                   image.columns, header.max_value,
-                                  header.quality, header.levels, use_dct);
+                                  header.quality, header.levels, use_dct,
+                                  use_haar);
     if (ok && (fgetc(input) != EOF || ferror(input))) ok = 0;
     fclose(input);
     if (!ok) {
@@ -134,8 +142,8 @@ int main(int argc, char **argv)
     }
     printf("Decoded %s: %zu x %zu, q=%u, %s",
            argv[1], image.columns, image.rows, header.quality,
-           use_dct ? "DCT 8x8" : "Haar");
-    if (!use_dct) printf(" levels=%u", header.levels);
+           use_dct ? (use_hybrid ? "Haar+DCT 8x8" : "DCT 8x8") : "Haar");
+    if (use_haar) printf(" levels=%u", header.levels);
     putchar('\n');
     img_free(&image);
     return 0;

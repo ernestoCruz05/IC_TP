@@ -11,8 +11,8 @@
 static void usage(const char *program)
 {
     fprintf(stderr,
-            "Usage: %s [-q 1-100] [-transform haar|dct] [-levels 1-3] input.pgm|input.ppm compressed\n"
-            "       %s [-q 1-100] [-transform haar|dct] [-levels 1-3] -rows N -cols N "
+            "Usage: %s [-q 1-100] [-transform haar|dct|hybrid] [-levels 1-3] input.pgm|input.ppm compressed\n"
+            "       %s [-q 1-100] [-transform haar|dct|hybrid] [-levels 1-3] -rows N -cols N "
             "[-bpp 8|-bpp 16 -be|-le] input.raw compressed\n",
             program, program);
 }
@@ -22,7 +22,7 @@ int main(int argc, char **argv)
     size_t rows = 0, columns = 0, bits = 8, quality = 50, levels = 2;
     int rows_set = 0, columns_set = 0, bits_set = 0, endian_set = 0;
     int big_endian = 0, quality_set = 0, levels_set = 0;
-    int transform_set = 0, use_dct = 0;
+    int transform_set = 0, use_dct = 1, use_haar = 1;
     const char *input_path = NULL, *output_path = NULL;
 
     for (int i = 1; i < argc; i++) {
@@ -42,11 +42,15 @@ int main(int argc, char **argv)
         } else if (strcmp(argv[i], "-transform") == 0) {
             if (transform_set || i + 1 >= argc ||
                 (strcmp(argv[i + 1], "haar") != 0 &&
-                 strcmp(argv[i + 1], "dct") != 0)) {
-                fprintf(stderr, "%s: -transform must be haar or dct\n", argv[0]);
+                 strcmp(argv[i + 1], "dct") != 0 &&
+                 strcmp(argv[i + 1], "hybrid") != 0)) {
+                fprintf(stderr, "%s: -transform must be haar, dct or hybrid\n",
+                        argv[0]);
                 return 2;
             }
-            use_dct = strcmp(argv[++i], "dct") == 0;
+            const char *name = argv[++i];
+            use_dct = strcmp(name, "haar") != 0;
+            use_haar = strcmp(name, "dct") != 0;
             transform_set = 1;
             handled = 1;
         }
@@ -90,7 +94,7 @@ int main(int argc, char **argv)
     int is_raw = rows_set || columns_set || bits_set || endian_set;
     if (input_path == NULL || output_path == NULL || quality < 1 ||
         quality > 100 || levels < 1 || levels > 3 ||
-        (use_dct && levels_set) ||
+        (use_dct && !use_haar && levels_set) ||
         (is_raw && (!rows_set || !columns_set || (bits != 8 && bits != 16) ||
                     (bits == 16 && !endian_set) ||
                     (bits == 8 && endian_set))) ||
@@ -99,6 +103,7 @@ int main(int argc, char **argv)
         return 2;
     }
 
+    // Lê a imagem e valida os dados de entrada
     IMAGE image = {0};
     if (!img_load(input_path, is_raw, rows, columns, bits, big_endian, &image))
         return 1;
@@ -118,13 +123,15 @@ int main(int argc, char **argv)
     }
     uint8_t storage_bits = (uint8_t)(is_raw ? bits :
                                      (image.max_value > 255 ? 16 : 8));
+    // Guarda no cabeçalho o formato e as opções usadas
     LOSSY_HEADER header = {
         .flags = (uint8_t)((is_raw ? LOSSY_FLAG_RAW : 0) |
                            (image.is_ppm ? LOSSY_FLAG_PPM : 0) |
                            (is_raw && big_endian ? LOSSY_FLAG_BIG_ENDIAN : 0) |
-                           (use_dct ? LOSSY_FLAG_DCT : 0)),
+                           (use_dct && !use_haar ? LOSSY_FLAG_DCT : 0) |
+                           (use_dct && use_haar ? LOSSY_FLAG_HYBRID : 0)),
         .storage_bits = storage_bits,
-        .levels = use_dct ? 0 : (uint8_t)levels,
+        .levels = use_dct && !use_haar ? 0 : (uint8_t)levels,
         .quality = (uint8_t)quality,
         .rows = (uint32_t)image.rows,
         .columns = (uint32_t)image.columns,
@@ -139,7 +146,7 @@ int main(int argc, char **argv)
     }
     int ok = lossy_write_header(output, &header);
     size_t padded_rows = image.rows, padded_columns = image.columns;
-    // DCT trabalha com blocos 8x8; arredonda as dimensões para os completar
+    // DCT trabalha com blocos 8x8 e as dimensões são arredondas para os completar
     if (use_dct && !dct_padded_dimensions(image.rows, image.columns,
                                           &padded_rows, &padded_columns))
         ok = 0;
@@ -157,6 +164,10 @@ int main(int argc, char **argv)
             if (source == NULL) ok = 0;
             for (size_t i = 0; ok && i < count; i++)
                 source[i] = image.pixels[channel][i];
+            // No modo combinado Haar transforma a imagem antes da DCT
+            if (ok && use_haar)
+                ok = haar2d_forward(source, image.rows, image.columns,
+                                    (unsigned)levels);
             ok = ok && dct_blocks_forward(source, image.rows,
                                     image.columns, &padded,
                                     &actual_rows, &actual_columns);
@@ -177,6 +188,7 @@ int main(int argc, char **argv)
             ok = haar2d_forward(coefficients, image.rows, image.columns,
                                 (unsigned)levels);
         }
+        // Quantiza e codifica os coeficientes do canal
         ok = ok && lossy_encode_channel(output, coefficients, coefficient_count,
                                   (uint32_t)image.max_value,
                                   (uint8_t)quality);
@@ -193,8 +205,9 @@ int main(int argc, char **argv)
            input_path, image.columns, image.rows,
            is_raw ? (bits == 8 ? "RAW 8-bit" : "RAW 16-bit") :
                     (image.is_ppm ? "PPM" : "PGM"),
-           image.channel_count, quality, use_dct ? "DCT 8x8" : "Haar");
-    if (!use_dct) printf(" levels=%zu", levels);
+           image.channel_count, quality,
+           use_dct ? (use_haar ? "Haar+DCT 8x8" : "DCT 8x8") : "Haar");
+    if (use_haar) printf(" levels=%zu", levels);
     putchar('\n');
     img_free(&image);
     return 0;

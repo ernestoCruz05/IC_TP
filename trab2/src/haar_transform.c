@@ -63,7 +63,7 @@ static void transform_level(double *values, size_t rows, size_t columns,
         inverse ? inverse_line : forward_line;
 
     if (inverse) {
-        // A inversa desfaz primeiro a transformacao vertical e depois a horizontal
+        // A inversa desfaz primeiro a transformação vertical e depois a horizontal
         for (size_t column = 0; column < columns; column++) {
             for (size_t row = 0; row < rows; row++) {
                 temporary[row] = values[row * stride + column];
