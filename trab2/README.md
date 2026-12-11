@@ -161,6 +161,10 @@ originais do cabeçalho PNM não são preservados.
 # Modos alternativos usados nas experiências
 ./build-trab2/src/img_lossy_enc -transform haar -q 75 -levels 2 input.pgm haar.ily
 ./build-trab2/src/img_lossy_enc -transform dct -q 30 input.pgm image.ily
+
+# Curvas taxa-distorção contra JPEG, JPEG 2000 e JPEG XL (Exercício 7), com build-rel
+python3 scripts/bench_lossy.py --runs 3 --variants --csv pgm8.csv --plot rd_pgm8.png dataset/imgs-pgm8/*.pgm
+python3 scripts/bench_lossy.py --runs 3 --variants --csv ppm.csv --plot rd_ppm.png dataset/imgs-ppm/*.ppm
 ```
 
 ### Ensaios e escolha do modo por omissão

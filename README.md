@@ -9,7 +9,7 @@
 |:---|:---:|
 | Fernando Ferreira | 119758 |
 | Martim Gomes | 119488 |
-| Ernesto Cruz | — |
+| Ernesto Cruz | 138702 |
 
 ---
 
